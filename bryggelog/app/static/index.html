@@ -33,7 +33,7 @@
   .muted { color: var(--muted); font-size: 13px; }
   .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
   .badge.active { color: var(--primary); border-color: var(--primary); }
-  .badge.done { color: var(--ok); border-color: var(--ok); }
+  .badge.done, .badge.bottled { color: var(--ok); border-color: var(--ok); }
   .badge.stable { color: var(--ok); border-color: var(--ok); }
   .big { font-size: 20px; font-weight: 600; }
   .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 12px; }
@@ -94,6 +94,22 @@
     <div class="actions full">
       <button type="button" id="batch-cancel">Cancel</button>
       <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="finish-dialog">
+  <form id="finish-form" method="dialog">
+    <h2 class="full">Finish batch</h2>
+    <p class="full muted" style="margin:0">Marks the batch as finished. You can reopen it later.</p>
+    <label>End date<input name="end_date" type="date" required></label>
+    <label>Final status<select name="status">
+      <option value="done">Done</option><option value="bottled">Bottled</option></select></label>
+    <label class="full">Final gravity (FG)<input name="fg" inputmode="decimal" placeholder="Leave empty to use the last reading" autocomplete="off"></label>
+    <div class="error full" id="finish-error"></div>
+    <div class="actions full">
+      <button type="button" id="finish-cancel">Cancel</button>
+      <button type="submit" class="primary">Finish</button>
     </div>
   </form>
 </dialog>
@@ -179,7 +195,9 @@ async function showList() {
 
 function batchCard(b) {
   const s = b.stats;
-  const day = b.status === "active" ? `<span>Day ${dayNumber(b.start_date)}</span>` : "";
+  const day = b.status === "active"
+    ? `<span>Day ${dayNumber(b.start_date)}</span>`
+    : `<span>Finished ${fmtDate(b.end_date)} · ${s.days} day${s.days === 1 ? "" : "s"}</span>`;
   return `<a class="card" href="#/batch/${b.id}">
     <div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2>
       <span class="badge ${b.status}">${STATUS_LABEL[b.status]}</span></div>
@@ -211,12 +229,18 @@ function renderBatch() {
   const prevSg = (i) => (i + 1 < rows.length ? rows[i + 1].sg : b.og);
   view.innerHTML = `<div class="stack">
     <div class="tiles">
-      ${tile("Current SG", fmtSG(s.current_sg))}
+      ${tile(b.status === "active" ? "Current SG" : "Final SG", fmtSG(s.current_sg))}
       ${tile("ABV", num(s.abv, 1) + "%")}
       ${tile("Attenuation", s.attenuation == null ? "–" : num(s.attenuation, 0) + "%")}
-      ${tile(b.status === "active" ? "Day" : "Status", b.status === "active" ? dayNumber(b.start_date) : STATUS_LABEL[b.status])}
+      ${tile(b.status === "active" ? "Day" : "Duration", b.status === "active" ? dayNumber(b.start_date) : `${s.days} day${s.days === 1 ? "" : "s"}`)}
     </div>
-    ${s.stable && b.status === "active" ? '<div class="card" style="border-color:var(--ok)">SG has been stable for ~3 days: fermentation is probably done.</div>' : ""}
+    ${s.stable && b.status === "active" ? `<div class="card row" style="border-color:var(--ok);justify-content:space-between">
+      <span>SG has been stable for ~3 days: fermentation is probably done.</span>
+      <button class="primary" data-finish>Finish batch</button></div>` : ""}
+    ${b.status !== "active" ? `<div class="card row" style="border-color:var(--ok);justify-content:space-between">
+      <span><span class="badge ${b.status}">${STATUS_LABEL[b.status]}</span>
+        Finished on ${fmtDate(b.end_date)} after ${s.days} day${s.days === 1 ? "" : "s"}${b.fg != null ? ` · FG ${fmtSG(b.fg)}` : ""}</span>
+      <button id="reopen-batch">Reopen</button></div>` : ""}
     <div class="card"><h3>Progress</h3>${chart(b)}</div>
     <div class="card"><h3>Add reading</h3>
       <form class="inline" id="m-form">
@@ -251,6 +275,7 @@ function renderBatch() {
       <div class="actions" style="margin-top:12px">
         <button class="danger" id="del-batch">Delete</button>
         <button id="edit-batch">Edit</button>
+        ${b.status === "active" ? '<button class="primary" data-finish>Finish batch</button>' : ""}
       </div>
     </div>
   </div>`;
@@ -258,6 +283,8 @@ function renderBatch() {
   $("#m-form").addEventListener("submit", addMeasurement);
   $("#edit-batch").addEventListener("click", () => openBatchDialog(current));
   $("#del-batch").addEventListener("click", deleteBatch);
+  view.querySelectorAll("[data-finish]").forEach((btn) => btn.addEventListener("click", openFinishDialog));
+  $("#reopen-batch")?.addEventListener("click", reopenBatch);
   view.querySelectorAll("[data-del-m]").forEach((btn) => btn.addEventListener("click", () => deleteMeasurement(Number(btn.dataset.delM))));
 }
 
@@ -322,6 +349,36 @@ async function deleteBatch() {
   catch (e) { toast(e.message); }
 }
 
+// ---------- finish / reopen
+const finishDialog = $("#finish-dialog"), finishForm = $("#finish-form");
+
+function openFinishDialog() {
+  finishForm.reset();
+  $("#finish-error").textContent = "";
+  finishForm.elements.end_date.value = today();
+  finishForm.elements.end_date.min = current.start_date;
+  finishForm.elements.fg.value = current.measurements.length ? fmtSG(current.stats.current_sg) : "";
+  finishDialog.showModal();
+}
+
+$("#finish-cancel").addEventListener("click", () => finishDialog.close());
+finishForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    current = await api(`api/batches/${current.id}/finish`, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(finishForm))) });
+    finishDialog.close();
+    renderBatch();
+    toast("Batch finished");
+  } catch (e) {
+    $("#finish-error").textContent = e.message;
+  }
+});
+
+async function reopenBatch() {
+  try { current = await api(`api/batches/${current.id}/reopen`, { method: "POST" }); renderBatch(); toast("Batch reopened"); }
+  catch (e) { toast(e.message); }
+}
+
 // ---------- batch dialog
 const batchDialog = $("#batch-dialog"), batchForm = $("#batch-form");
 let editingId = null;
@@ -336,7 +393,7 @@ function openBatchDialog(b) {
     if (!el.name) continue;
     let val = v[el.name] ?? "";
     if (el.name === "og" && val !== "") val = fmtSG(val);
-        el.value = val;
+    el.value = val;
   }
   batchDialog.showModal();
 }

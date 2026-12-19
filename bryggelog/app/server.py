@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS batches (
     og          REAL NOT NULL,
     status      TEXT NOT NULL DEFAULT 'active',
     notes       TEXT,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    end_date    TEXT,
+    fg          REAL
 );
 CREATE TABLE IF NOT EXISTS measurements (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,6 +76,19 @@ def init_db() -> None:
     with connect() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        # Migrations for databases created by older versions.
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(batches)")}
+        if "end_date" not in cols:
+            conn.execute("ALTER TABLE batches ADD COLUMN end_date TEXT")
+        if "fg" not in cols:
+            conn.execute("ALTER TABLE batches ADD COLUMN fg REAL")
+        # Finished batches from 0.1.x have no end date yet: use the last reading.
+        conn.execute(
+            "UPDATE batches SET end_date = max(start_date, COALESCE("
+            "(SELECT date(max(measured_at)) FROM measurements m WHERE m.batch_id = batches.id), "
+            "date('now', 'localtime'))) "
+            "WHERE status != 'active' AND end_date IS NULL"
+        )
 
 
 # ------------------------------------------------------------------- validation
@@ -157,6 +172,24 @@ def validate_batch(data: dict) -> dict:
     }
 
 
+FINISHED_STATUSES = tuple(s for s in STATUSES if s != "active")
+
+
+def validate_finish(data: dict, batch: sqlite3.Row) -> dict:
+    end_date = parse_date(data.get("end_date") or date.today().isoformat(), "End date")
+    if end_date < batch["start_date"]:
+        raise ValidationError("End date cannot be before the start date")
+    fg_raw = data.get("fg")
+    fg = None if fg_raw is None or str(fg_raw).strip() == "" else parse_sg(fg_raw, "Final gravity (FG)")
+    if fg is not None and fg > batch["og"]:
+        raise ValidationError("Final gravity cannot be higher than OG")
+    return {
+        "status": req_choice(data.get("status", "done"), "Status", FINISHED_STATUSES),
+        "end_date": end_date,
+        "fg": fg,
+    }
+
+
 def validate_measurement(data: dict) -> dict:
     return {
         "measured_at": parse_datetime(data.get("measured_at"), "Time"),
@@ -170,7 +203,10 @@ def validate_measurement(data: dict) -> dict:
 
 def compute_stats(batch: sqlite3.Row, measurements: list[sqlite3.Row]) -> dict:
     og = batch["og"]
-    current = measurements[-1]["sg"] if measurements else og
+    if batch["fg"] is not None:
+        current = batch["fg"]
+    else:
+        current = measurements[-1]["sg"] if measurements else og
     abv = max(0.0, (og - current) * ABV_FACTOR)
     attenuation = (og - current) / (og - 1) * 100 if og > 1 else None
 
@@ -194,7 +230,14 @@ def compute_stats(batch: sqlite3.Row, measurements: list[sqlite3.Row]) -> dict:
         "measurement_count": len(measurements),
         "last_measured_at": measurements[-1]["measured_at"] if measurements else None,
         "stable": stable,
+        "days": days_between(batch["start_date"], batch["end_date"]),
     }
+
+
+def days_between(start: str, end: str | None) -> int:
+    """Inclusive day count; runs until today while the batch is active."""
+    last = date.fromisoformat(end) if end else date.today()
+    return max(1, (last - date.fromisoformat(start)).days + 1)
 
 
 def batch_payload(conn: sqlite3.Connection, batch: sqlite3.Row, with_measurements: bool) -> dict:
@@ -217,6 +260,8 @@ ROUTES = [
     ("GET", re.compile(r"^/api/batches/(\d+)$"), "get_batch"),
     ("PUT", re.compile(r"^/api/batches/(\d+)$"), "update_batch"),
     ("DELETE", re.compile(r"^/api/batches/(\d+)$"), "delete_batch"),
+    ("POST", re.compile(r"^/api/batches/(\d+)/finish$"), "finish_batch"),
+    ("POST", re.compile(r"^/api/batches/(\d+)/reopen$"), "reopen_batch"),
     ("POST", re.compile(r"^/api/batches/(\d+)/measurements$"), "add_measurement"),
     ("DELETE", re.compile(r"^/api/measurements/(\d+)$"), "delete_measurement"),
 ]
@@ -314,9 +359,13 @@ class Handler(BaseHTTPRequestHandler):
         data = validate_batch(self._body())
         with connect() as conn:
             cur = conn.execute(
-                "INSERT INTO batches (name, type, start_date, volume_l, yeast, og, status, notes, created_at) "
-                "VALUES (:name, :type, :start_date, :volume_l, :yeast, :og, :status, :notes, :created_at)",
-                {**data, "created_at": datetime.now().isoformat(timespec="seconds")},
+                "INSERT INTO batches (name, type, start_date, volume_l, yeast, og, status, notes, created_at, end_date) "
+                "VALUES (:name, :type, :start_date, :volume_l, :yeast, :og, :status, :notes, :created_at, :end_date)",
+                {
+                    **data,
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "end_date": None if data["status"] == "active" else max(date.today().isoformat(), data["start_date"]),
+                },
             )
             row = self._get_batch_row(conn, cur.lastrowid)
             self._json(HTTPStatus.CREATED, batch_payload(conn, row, True))
@@ -324,11 +373,17 @@ class Handler(BaseHTTPRequestHandler):
     def update_batch(self, batch_id: int) -> None:
         data = validate_batch(self._body())
         with connect() as conn:
-            self._get_batch_row(conn, batch_id)
+            old = self._get_batch_row(conn, batch_id)
+            if data["status"] == "active":
+                end_date, fg = None, None
+            else:
+                end_date = old["end_date"] or date.today().isoformat()
+                end_date = max(end_date, data["start_date"])
+                fg = old["fg"] if old["fg"] is None or old["fg"] <= data["og"] else None
             conn.execute(
                 "UPDATE batches SET name=:name, type=:type, start_date=:start_date, volume_l=:volume_l, "
-                "yeast=:yeast, og=:og, status=:status, notes=:notes WHERE id=:id",
-                {**data, "id": batch_id},
+                "yeast=:yeast, og=:og, status=:status, notes=:notes, end_date=:end_date, fg=:fg WHERE id=:id",
+                {**data, "end_date": end_date, "fg": fg, "id": batch_id},
             )
             row = self._get_batch_row(conn, batch_id)
             self._json(HTTPStatus.OK, batch_payload(conn, row, True))
@@ -338,6 +393,31 @@ class Handler(BaseHTTPRequestHandler):
             self._get_batch_row(conn, batch_id)
             conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
         self._json(HTTPStatus.OK, {"deleted": batch_id})
+
+    def finish_batch(self, batch_id: int) -> None:
+        body = self._body()
+        with connect() as conn:
+            batch = self._get_batch_row(conn, batch_id)
+            if batch["status"] != "active":
+                raise HttpError(HTTPStatus.CONFLICT, "Batch is already finished")
+            data = validate_finish(body, batch)
+            conn.execute(
+                "UPDATE batches SET status=:status, end_date=:end_date, fg=:fg WHERE id=:id",
+                {**data, "id": batch_id},
+            )
+            row = self._get_batch_row(conn, batch_id)
+            self._json(HTTPStatus.OK, batch_payload(conn, row, True))
+
+    def reopen_batch(self, batch_id: int) -> None:
+        with connect() as conn:
+            batch = self._get_batch_row(conn, batch_id)
+            if batch["status"] == "active":
+                raise HttpError(HTTPStatus.CONFLICT, "Batch is already active")
+            conn.execute(
+                "UPDATE batches SET status='active', end_date=NULL, fg=NULL WHERE id=?", (batch_id,)
+            )
+            row = self._get_batch_row(conn, batch_id)
+            self._json(HTTPStatus.OK, batch_payload(conn, row, True))
 
     def add_measurement(self, batch_id: int) -> None:
         data = validate_measurement(self._body())

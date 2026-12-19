@@ -1,5 +1,5 @@
 name: Bryggelog
-version: "0.1.0"
+version: "0.2.0"
 slug: bryggelog
 description: Track batches and readings (SG, temperature) for cider, beer, mead and wine
 arch:

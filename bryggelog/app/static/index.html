@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bryggelog</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
+    --primary: #03a9f4; --primary-text: #fff; --danger: #db4437; --ok: #2e9e5b; --warn: #e0a100;
+    --radius: 12px; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111318; --card: #1c1f26; --text: #e6e8eb; --muted: #9aa1ab; --line: #2c313a; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; padding: 8px 14px; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+  button.danger { color: var(--danger); }
+  button.icon { padding: 4px 9px; line-height: 1; }
+  button:disabled { opacity: .6; cursor: default; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; }
+  a.card { display: block; color: inherit; text-decoration: none; }
+  a.card:hover { border-color: var(--primary); }
+  .card h2 { font-size: 16px; margin: 0 0 6px; }
+  .card h3 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.active { color: var(--primary); border-color: var(--primary); }
+  .badge.done { color: var(--ok); border-color: var(--ok); }
+  .badge.stable { color: var(--ok); border-color: var(--ok); }
+  .big { font-size: 20px; font-weight: 600; }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 12px; }
+  .tile .label { font-size: 12px; color: var(--muted); }
+  .tile .value { font-size: 22px; font-weight: 600; }
+  .stack > * + * { margin-top: 12px; }
+  form.inline { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  svg.chart { width: 100%; height: auto; display: block; }
+  svg.chart text { fill: var(--muted); font-size: 11px; }
+  svg.chart .grid-line { stroke: var(--line); }
+  svg.chart .og-line { stroke: var(--muted); stroke-dasharray: 4 4; }
+  svg.chart .series { fill: none; stroke: var(--primary); stroke-width: 2.5; }
+  svg.chart .dot { fill: var(--primary); }
+  .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+  .error { color: var(--danger); font-size: 13px; min-height: 1em; }
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); padding: 0; width: min(520px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog form { padding: 18px; display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+  dialog .full { grid-column: 1 / -1; }
+  dialog h2 { margin: 0; font-size: 18px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <button id="back" class="icon" hidden title="Back" aria-label="Back">&larr;</button>
+  <h1 id="title">Bryggelog</h1>
+  <button id="new-batch" class="primary">+ New batch</button>
+</header>
+<main id="view"></main>
+
+<dialog id="batch-dialog">
+  <form id="batch-form" method="dialog">
+    <h2 class="full" id="batch-dialog-title">New batch</h2>
+    <label class="full">Name<input name="name" required maxlength="100" placeholder="Apple cider #1"></label>
+    <label>Type<select name="type">
+      <option value="cider">Cider</option><option value="beer">Beer</option><option value="mead">Mead</option>
+      <option value="wine">Wine</option><option value="other">Other</option></select></label>
+    <label>Status<select name="status">
+      <option value="active">Active</option><option value="done">Done</option><option value="bottled">Bottled</option></select></label>
+    <label>Start date<input name="start_date" type="date" required></label>
+    <label>Original gravity (OG)<input name="og" required inputmode="decimal" placeholder="1.050 or 50"></label>
+    <label>Volume (litres)<input name="volume_l" inputmode="decimal" placeholder="5"></label>
+    <label>Yeast<input name="yeast" maxlength="100" placeholder="SafCider"></label>
+    <label class="full">Notes<textarea name="notes" maxlength="2000"></textarea></label>
+    <div class="error full" id="batch-error"></div>
+    <div class="actions full">
+      <button type="button" id="batch-cancel">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <form method="dialog" style="grid-template-columns:1fr">
+    <p id="confirm-text" style="margin:0"></p>
+    <div class="actions">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="primary" style="background:var(--danger);border-color:var(--danger)">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+const $ = (sel, root = document) => root.querySelector(sel);
+const view = $("#view");
+const TYPE_LABEL = { cider: "Cider", beer: "Beer", mead: "Mead", wine: "Wine", other: "Other" };
+const STATUS_LABEL = { active: "Active", done: "Done", bottled: "Bottled" };
+let current = null; // batch shown in the detail view
+
+// ---------- helpers
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LOCALE = "en-GB";
+const num = (n, d) => Number(n).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtSG = (n) => num(n, 3);
+const fmtDate = (iso) => new Date(iso.length === 10 ? iso + "T00:00" : iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
+const fmtDateTime = (iso) => new Date(iso).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const pad = (n) => String(n).padStart(2, "0");
+const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const today = () => localNow().slice(0, 10);
+const dayNumber = (startIso) => Math.floor((new Date(today() + "T00:00") - new Date(startIso + "T00:00")) / 864e5) + 1;
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+function confirmDialog(text) {
+  const dlg = $("#confirm-dialog");
+  $("#confirm-text").textContent = text;
+  dlg.returnValue = "";
+  dlg.showModal();
+  return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
+}
+
+// ---------- routing
+function route() {
+  const m = location.hash.match(/^#\/batch\/(\d+)$/);
+  if (m) showBatch(Number(m[1])); else showList();
+}
+window.addEventListener("hashchange", route);
+$("#back").addEventListener("click", () => { location.hash = ""; });
+
+// ---------- list
+async function showList() {
+  current = null;
+  $("#title").textContent = "Bryggelog";
+  $("#back").hidden = true;
+  $("#new-batch").hidden = false;
+  view.innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    const batches = await api("api/batches");
+    if (!batches.length) {
+      view.innerHTML = '<div class="card empty">No batches yet. Start with <b>+ New batch</b>.</div>';
+      return;
+    }
+    view.innerHTML = `<div class="grid">${batches.map(batchCard).join("")}</div>`;
+  } catch (e) {
+    view.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
+  }
+}
+
+function batchCard(b) {
+  const s = b.stats;
+  const day = b.status === "active" ? `<span>Day ${dayNumber(b.start_date)}</span>` : "";
+  return `<a class="card" href="#/batch/${b.id}">
+    <div class="row" style="justify-content:space-between"><h2>${esc(b.name)}</h2>
+      <span class="badge ${b.status}">${STATUS_LABEL[b.status]}</span></div>
+    <div class="row"><span class="big">${fmtSG(s.current_sg)}</span><span class="muted">OG ${fmtSG(b.og)}</span>
+      <span class="big" style="margin-left:auto">${num(s.abv, 1)}%</span></div>
+    <div class="row muted" style="margin-top:6px"><span>${TYPE_LABEL[b.type]}</span>${day}
+      <span>${s.measurement_count} reading${s.measurement_count === 1 ? "" : "s"}</span>
+      ${s.stable ? '<span class="badge stable">Stable</span>' : ""}</div>
+  </a>`;
+}
+
+// ---------- detail
+async function showBatch(id) {
+  $("#back").hidden = false;
+  $("#new-batch").hidden = true;
+  if (!current || current.id !== id) view.innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    current = await api(`api/batches/${id}`);
+    renderBatch();
+  } catch (e) {
+    view.innerHTML = `<div class="card error">${esc(e.message)}</div>`;
+  }
+}
+
+function renderBatch() {
+  const b = current, s = b.stats;
+  $("#title").textContent = b.name;
+  const rows = [...b.measurements].reverse();
+  const prevSg = (i) => (i + 1 < rows.length ? rows[i + 1].sg : b.og);
+  view.innerHTML = `<div class="stack">
+    <div class="tiles">
+      ${tile("Current SG", fmtSG(s.current_sg))}
+      ${tile("ABV", num(s.abv, 1) + "%")}
+      ${tile("Attenuation", s.attenuation == null ? "–" : num(s.attenuation, 0) + "%")}
+      ${tile(b.status === "active" ? "Day" : "Status", b.status === "active" ? dayNumber(b.start_date) : STATUS_LABEL[b.status])}
+    </div>
+    ${s.stable && b.status === "active" ? '<div class="card" style="border-color:var(--ok)">SG has been stable for ~3 days: fermentation is probably done.</div>' : ""}
+    <div class="card"><h3>Progress</h3>${chart(b)}</div>
+    <div class="card"><h3>Add reading</h3>
+      <form class="inline" id="m-form">
+        <label>Time<input name="measured_at" type="datetime-local" required value="${localNow()}"></label>
+        <label>SG<input name="sg" required inputmode="decimal" placeholder="1.012 or 12" autocomplete="off"></label>
+        <label>Temp (°C)<input name="temp_c" inputmode="decimal" placeholder="18" autocomplete="off"></label>
+        <label>Note<input name="note" maxlength="500" autocomplete="off"></label>
+        <button class="primary" type="submit">Add</button>
+      </form>
+      <div class="error" id="m-error"></div>
+    </div>
+    <div class="card"><h3>Readings</h3>
+      ${rows.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Time</th><th class="num">SG</th><th class="num">Δ</th><th class="num">°C</th><th>Note</th><th></th></tr></thead>
+        <tbody>${rows.map((m, i) => `<tr>
+          <td>${fmtDateTime(m.measured_at)}</td>
+          <td class="num">${fmtSG(m.sg)}</td>
+          <td class="num muted">${delta(m.sg - prevSg(i))}</td>
+          <td class="num">${m.temp_c == null ? "" : num(m.temp_c, 1)}</td>
+          <td>${esc(m.note)}</td>
+          <td class="num"><button class="icon danger" data-del-m="${m.id}" title="Delete" aria-label="Delete reading">&times;</button></td>
+        </tr>`).join("")}</tbody></table></div>` : '<p class="muted" style="margin:0">No readings yet.</p>'}
+    </div>
+    <div class="card"><h3>Batch</h3>
+      <div class="row muted">
+        <span>${TYPE_LABEL[b.type]}</span><span>Started ${fmtDate(b.start_date)}</span>
+        <span>OG ${fmtSG(b.og)}</span>
+        ${b.volume_l ? `<span>${num(b.volume_l, b.volume_l % 1 ? 1 : 0)} L</span>` : ""}
+        ${b.yeast ? `<span>Yeast: ${esc(b.yeast)}</span>` : ""}
+      </div>
+      ${b.notes ? `<p style="white-space:pre-wrap;margin:10px 0 0">${esc(b.notes)}</p>` : ""}
+      <div class="actions" style="margin-top:12px">
+        <button class="danger" id="del-batch">Delete</button>
+        <button id="edit-batch">Edit</button>
+      </div>
+    </div>
+  </div>`;
+
+  $("#m-form").addEventListener("submit", addMeasurement);
+  $("#edit-batch").addEventListener("click", () => openBatchDialog(current));
+  $("#del-batch").addEventListener("click", deleteBatch);
+  view.querySelectorAll("[data-del-m]").forEach((btn) => btn.addEventListener("click", () => deleteMeasurement(Number(btn.dataset.delM))));
+}
+
+const tile = (label, value) => `<div class="card tile"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+const delta = (d) => (Math.abs(d) < 0.00005 ? "0" : (d > 0 ? "+" : "−") + num(Math.abs(d) * 1000, 0));
+
+function chart(b) {
+  const pts = [{ t: new Date(b.start_date + "T00:00").getTime(), sg: b.og }]
+    .concat(b.measurements.map((m) => ({ t: new Date(m.measured_at).getTime(), sg: m.sg })))
+    .sort((a, c) => a.t - c.t);
+  if (pts.length < 2) return '<p class="muted" style="margin:0">The chart appears after the first reading.</p>';
+  const W = 600, H = 220, L = 46, R = 12, T = 12, B = 26;
+  const t0 = pts[0].t, t1 = Math.max(pts[pts.length - 1].t, t0 + 864e5);
+  let lo = Math.min(...pts.map((p) => p.sg)), hi = Math.max(...pts.map((p) => p.sg));
+  const padY = Math.max(0.002, (hi - lo) * 0.1); lo -= padY; hi += padY;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const ticks = 4;
+  let grid = "";
+  for (let i = 0; i <= ticks; i++) {
+    const v = lo + ((hi - lo) * i) / ticks, yy = y(v).toFixed(1);
+    grid += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text x="${L - 6}" y="${yy}" text-anchor="end" dominant-baseline="middle">${fmtSG(v)}</text>`;
+  }
+  const days = Math.max(1, Math.round((t1 - t0) / 864e5));
+  const step = Math.max(1, Math.ceil(days / 6));
+  let xl = "";
+  for (let d = 0; d <= days; d += step) {
+    const t = t0 + d * 864e5;
+    xl += `<text x="${x(t).toFixed(1)}" y="${H - 6}" text-anchor="middle">${fmtDate(new Date(t).toISOString())}</text>`;
+  }
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.sg).toFixed(1)}`).join("");
+  const dots = pts.map((p) => `<circle class="dot" cx="${x(p.t).toFixed(1)}" cy="${y(p.sg).toFixed(1)}" r="3.5"><title>${fmtSG(p.sg)}</title></circle>`).join("");
+  const og = y(b.og).toFixed(1);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="SG over time">${grid}
+    <line class="og-line" x1="${L}" x2="${W - R}" y1="${og}" y2="${og}"/>${xl}<path class="series" d="${path}"/>${dots}</svg>`;
+}
+
+async function addMeasurement(ev) {
+  ev.preventDefault();
+  const form = ev.target, btn = form.querySelector("button");
+  $("#m-error").textContent = "";
+  btn.disabled = true;
+  try {
+    current = await api(`api/batches/${current.id}/measurements`, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    renderBatch();
+    toast("Reading saved");
+  } catch (e) {
+    $("#m-error").textContent = e.message;
+    btn.disabled = false;
+  }
+}
+
+async function deleteMeasurement(id) {
+  if (!(await confirmDialog("Delete this reading?"))) return;
+  try { current = await api(`api/measurements/${id}`, { method: "DELETE" }); renderBatch(); }
+  catch (e) { toast(e.message); }
+}
+
+async function deleteBatch() {
+  if (!(await confirmDialog(`Delete batch "${current.name}" and all its readings?`))) return;
+  try { await api(`api/batches/${current.id}`, { method: "DELETE" }); toast("Batch deleted"); location.hash = ""; }
+  catch (e) { toast(e.message); }
+}
+
+// ---------- batch dialog
+const batchDialog = $("#batch-dialog"), batchForm = $("#batch-form");
+let editingId = null;
+
+function openBatchDialog(b) {
+  editingId = b ? b.id : null;
+  $("#batch-dialog-title").textContent = b ? "Edit batch" : "New batch";
+  $("#batch-error").textContent = "";
+  batchForm.reset();
+  const v = b || { type: "cider", status: "active", start_date: today() };
+  for (const el of batchForm.elements) {
+    if (!el.name) continue;
+    let val = v[el.name] ?? "";
+    if (el.name === "og" && val !== "") val = fmtSG(val);
+        el.value = val;
+  }
+  batchDialog.showModal();
+}
+
+$("#new-batch").addEventListener("click", () => openBatchDialog(null));
+$("#batch-cancel").addEventListener("click", () => batchDialog.close());
+batchForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = JSON.stringify(Object.fromEntries(new FormData(batchForm)));
+  try {
+    const saved = editingId
+      ? await api(`api/batches/${editingId}`, { method: "PUT", body })
+      : await api("api/batches", { method: "POST", body });
+    batchDialog.close();
+    if (editingId) { current = saved; renderBatch(); toast("Saved"); }
+    else location.hash = `#/batch/${saved.id}`;
+  } catch (e) {
+    $("#batch-error").textContent = e.message;
+  }
+});
+
+route();
+</script>
+</body>
+</html>

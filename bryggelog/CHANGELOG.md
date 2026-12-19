@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- New logo: app icon, store logo, favicon and header.
+
 ## 0.2.0
 
 - Finish a batch: set an end date, final status (done or bottled) and an optional final gravity (FG).

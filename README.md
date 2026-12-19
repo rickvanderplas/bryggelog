@@ -1,4 +1,9 @@
-# Bryggelog
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/logo-dark.png">
+    <img src="images/logo-light.png" alt="Bryggelog" width="440">
+  </picture>
+</p>
 
 A small Home Assistant app for logging home fermentation: cider, beer, mead and wine.
 Track your batches, record gravity and temperature readings, and see how fermentation is progressing — right from the Home Assistant sidebar.
@@ -52,6 +57,7 @@ The app has no dependencies beyond the Python standard library.
 ```
 bryggelog/
 ├── config.yaml          # app manifest
+├── icon.png, logo.png   # shown in the Home Assistant app store
 ├── Dockerfile
 ├── DOCS.md              # documentation shown in Home Assistant
 ├── CHANGELOG.md
